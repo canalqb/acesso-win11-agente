@@ -33,6 +33,7 @@ O arquivo `configurar-agente-e-otimizar-windows.ps1` é autossuficiente e execut
 | `-CriarCompartilhamentoPs2` | desligado | Cria a pasta na Área de Trabalho e publica o compartilhamento anônimo |
 | `-ModoCliente` | desligado | Configura somente o cliente SMB para aceitar sessão anônima |
 | `-PularDrivers` | desligado | Ignora a fase de drivers do Windows Update |
+| `-PularChrome` | desligado | Ignora a instalação silenciosa do Google Chrome |
 | `-PularDebloat` | desligado | Ignora a fase `Win11Debloat -Silent` |
 | `-DebloatCache` | `%LOCALAPPDATA%\agente\Win11DebloatCache` | Pasta do motor offline, reutilizável sem internet |
 | `-SemBloqueioDeTela` | desligado | Monitor e suspensão nunca desligam (AC e bateria); **não** desativa a exigência de senha |
@@ -58,7 +59,7 @@ O arquivo `configurar-agente-e-otimizar-windows.ps1` é autossuficiente e execut
 ### Etapa 3: liberar `\\IP\ps2` para qualquer dispositivo sem login
 
 1. **Ação exata:** no computador que **compartilha** a pasta, rode com `-CriarCompartilhamentoPs2` (aplica `Set-SmbServerConfiguration -RequireSecuritySignature $false -Force` e reinicia `LanmanServer`); em cada cliente Windows 11 que abrirá o caminho, rode `.\configurar-agente-e-otimizar-windows.ps1 -ModoCliente`, que reinicia `LanmanWorkstation`. **Não é necessário reiniciar o Windows.**
-2. **O que faz:** no servidor, `RequireSecuritySignature=$false`, `RestrictNullSessAccess=0`, `NullSessionShares=ps2`, `EveryoneIncludesAnonymous=1`, `RestrictAnonymous=0`, firewall TCP 445 restrito a `192.168.0.0/24`, `Todos` com Controle Total na pasta e no compartilhamento, e conta `Guest` desativada. No cliente, `Set-SmbClientConfiguration -EnableInsecureGuestLogons $true`, `Set-SmbClientConfiguration -RequireSecuritySignature $false` e `AllowInsecureGuestAuth=1` nas três chaves (`LanmanWorkstation\Parameters`, `Policies\...\LanmanWorkstation` e `WOW6432Node\Policies\...\LanmanWorkstation`).
+2. **O que faz:** no servidor, `RequireSecuritySignature=$false`, `RestrictNullSessAccess=0`, `NullSessionShares=ps2`, `EveryoneIncludesAnonymous=1`, `RestrictAnonymous=0`, firewall TCP 445/139/137/138 restrito a `192.168.0.0/24`, `Todos` com Controle Total na pasta e no compartilhamento, e conta `Convidado` (`Guest`, RID 501) habilitada sem senha conforme método 2 do post — `ForceGuest` permanece `0` para não rebaixar o administrador local usado pelo SSH. No cliente, perfil Privado, `Set-SmbClientConfiguration -EnableInsecureGuestLogons $true`, `Set-SmbClientConfiguration -RequireSecuritySignature $false` e `AllowInsecureGuestAuth=1` nas três chaves (`LanmanWorkstation\Parameters`, `Policies\...\LanmanWorkstation` e `WOW6432Node\Policies\...\LanmanWorkstation`).
 3. **Por que é necessário:** desde a build 24H2 o Windows 11 ativa SMB Signing obrigatório e, desde a build 25267, bloqueia logons de convidado. O servidor rejeita sessão anônima não assinada e o cliente rejeita responder sem as três chaves de política — os dois lados precisam ser ajustados.
 4. **Resultado esperado:** digitar `\\192.168.0.4\ps2` abre a pasta diretamente, permitindo criar, editar, renomear e excluir, sem tela de login, sem senha e sem habilitar `Guest`. Dispositivos não Windows na mesma rede acessam sem ajuste adicional.
 5. **Erro comum:** `LanmanWorkstation` pode ficar preso em `Aguardando que o serviço seja parado` se houver conexões SMB abertas. Limpe primeiro com `net use * /delete /y` e `Get-SmbConnection | Remove-SmbConnection -Force`, e então reinicie o serviço com `sc.exe stop LanmanWorkstation` seguido de `Start-Service LanmanWorkstation`.
@@ -84,6 +85,10 @@ O computador usado para validar o script foi um Compaq 420 com Pentium N3700, 4 
 | Windows Update | ativo | `NoAutoUpdate=1`, `wuauserv`/`UsoSvc`/`WaaSMedicSvc` em `Start=4` | Políticas e registro de serviços |
 
 Três decisões foram preservadas deliberadamente: `Spooler` continua ativo para manter "Imprimir para PDF", `WSearch` permanece disponível para a busca do sistema e `WinDefend` não é desativado. O `DoSvc` é um serviço protegido que o Windows religa no boot; por isso o script configura `DODownloadMode=0` para desativar apenas o P2P de entrega, sem forçar o serviço.
+
+### Etapa 2.2: Google Chrome
+
+O script verifica `C:\Program Files\Google\Chrome\Application\chrome.exe` e, se ausente, baixa o instalador oficial silencioso `https://dl.google.com/chrome/install/latest/chrome_installer.exe` e executa `/silent /install`, removendo o instalador ao final. A fase roda depois da limpeza de temporários e pode ser desativada com `-PularChrome`.
 
 ## Erros e Soluções
 

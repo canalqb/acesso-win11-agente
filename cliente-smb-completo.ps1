@@ -8,9 +8,15 @@ Get-SmbConnection -ErrorAction SilentlyContinue | Remove-SmbConnection -Force -E
 cmdkey /delete:192.168.0.4 2>$null | Out-Null
 cmdkey /delete:QB 2>$null | Out-Null
 
-Write-Host '[1.1] Perfil de rede Privado (metodo 1 do post)'
+Write-Host '[1.1] Perfil de rede Privado e Guest (metodos 1 e 2 do post)'
 try { Set-NetConnectionProfile -NetworkCategory Private -ErrorAction Stop }
 catch { Write-Host "  aviso: $($_.Exception.Message)" }
+$guest = Get-LocalUser | Where-Object { $_.SID.Value -like '*-501' } | Select-Object -First 1
+if ($guest) { Enable-LocalUser -SID $guest.SID.Value }
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name EveryoneIncludesAnonymous -Value 1 -Type DWord -Force
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name RestrictAnonymous -Value 0 -Type DWord -Force
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -Value 0 -Type DWord -Force
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' -Name RestrictNullSessAccess -Value 0 -Type DWord -Force
 
 Write-Host '[2] Aplicando politicas de cliente SMB'
 Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -Force

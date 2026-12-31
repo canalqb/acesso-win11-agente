@@ -20,6 +20,7 @@ param(
     [switch]$ModoCliente,
     [string]$DebloatCache        = '',
     [switch]$PularDrivers,
+    [switch]$PularChrome,
     [switch]$PularDebloat,
     [switch]$SemBloqueioDeTela,
     [switch]$ManterHibernacao,
@@ -76,6 +77,13 @@ if ($ModoCliente) {
     # Windows 11 build 25267+ bloqueia guest/anonimo por padrao (patch fev/2025).
     # Sem este valor no CLIENTE, nenhum servidor consegue forcar acesso sem login.
     try { Set-NetConnectionProfile -NetworkCategory Private -ErrorAction Stop } catch { Aviso "Perfil de rede: $($_.Exception.Message)" }
+    # Metodo 2 do post (autorizado pelo usuario): conta Guest sem senha habilitada
+    $guest = Get-LocalUser | Where-Object { $_.SID.Value -like '*-501' } | Select-Object -First 1
+    if ($guest) { Enable-LocalUser -SID $guest.SID.Value }
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name EveryoneIncludesAnonymous -Value 1 -Type DWord -Force
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name RestrictAnonymous -Value 0 -Type DWord -Force
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -Value 0 -Type DWord -Force
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' -Name RestrictNullSessAccess -Value 0 -Type DWord -Force
     Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' `
         -Name AllowInsecureGuestAuth -Value 1 -Type DWord -Force
     reg add HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters /f /v AllowInsecureGuestAuth /t REG_DWORD /d 1 | Out-Null
@@ -208,6 +216,12 @@ Ok 'ICMP Echo (ping) liberado para a rede local'
 #     Clientes Windows 11 exigem -ModoCliente + reboot (politica Microsoft 2025).
 # ---------------------------------------------------------------------------
 Titulo '2.1 SMB ANONIMO (servidor)'
+# Metodo 2 do post: Guest habilitada sem senha + sessao nula; ForceGuest permanece 0 para nao quebrar SSH
+$guest = Get-LocalUser | Where-Object { $_.SID.Value -like '*-501' } | Select-Object -First 1
+if ($guest) { Enable-LocalUser -SID $guest.SID.Value }
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name EveryoneIncludesAnonymous -Value 1 -Type DWord -Force
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name RestrictAnonymous -Value 0 -Type DWord -Force
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -Value 0 -Type DWord -Force
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' -Name RestrictNullSessAccess -Value 0 -Type DWord -Force
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name EveryoneIncludesAnonymous -Value 1 -Type DWord -Force
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name RestrictAnonymous -Value 0 -Type DWord -Force
@@ -436,6 +450,29 @@ if (-not (Get-Process TiWorker -ErrorAction SilentlyContinue)) {
 } else { Aviso 'TiWorker ativo: cache do Windows Update preservada' }
 if ($LimparComponentStore) { dism /Online /Cleanup-Image /StartComponentCleanup | Out-Null; Ok 'Component store limpo' }
 Ok 'TEMP, Windows\Temp, Lixeira e cache do WU limpos (sem Win32_Product nem WMI em $Recycle.Bin)'
+
+# ---------------------------------------------------------------------------
+# 8.1 GOOGLE CHROME (instalador oficial silencioso)
+# ---------------------------------------------------------------------------
+if (-not $PularChrome) {
+    Titulo '8.1 GOOGLE CHROME'
+    $exeChrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+    if (-not (Test-Path $exeChrome)) { $exeChrome = 'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe' }
+    if (Test-Path $exeChrome) {
+        Ok "Chrome ja instalado: $((Get-Item $exeChrome).VersionInfo.ProductVersion)"
+    } else {
+        $instChrome = Join-Path $env:TEMP 'chrome_installer.exe'
+        try {
+            Invoke-WebRequest -Uri 'https://dl.google.com/chrome/install/latest/chrome_installer.exe' `
+                -OutFile $instChrome -UseBasicParsing -MaximumRedirection 5 -ErrorAction Stop
+            $procChrome = Start-Process -FilePath $instChrome -ArgumentList '/silent','/install' -Wait -PassThru
+            Remove-Item $instChrome -Force -ErrorAction SilentlyContinue
+            if (Test-Path 'C:\Program Files\Google\Chrome\Application\chrome.exe') {
+                Ok "Chrome instalado (exit=$($procChrome.ExitCode)) | versao $((Get-Item 'C:\Program Files\Google\Chrome\Application\chrome.exe').VersionInfo.ProductVersion)"
+            } else { Aviso "Instalador retornou $($procChrome.ExitCode), mas o executavel nao foi encontrado" }
+        } catch { Aviso "Falha ao instalar Chrome: $($_.Exception.Message)" }
+    }
+}
 
 # ---------------------------------------------------------------------------
 # 9. TOKENS EXTERNOS (nunca embutidos no script)
