@@ -1,0 +1,16 @@
+# NUNCA versionar credenciais, tokens ou chaves privadas
+leitura_nuncacomitar/
+*.env
+.env.*
+*.key
+id_ed25519
+id_rsa
+*token*.txt
+*senha*.txt
+uac-smb-ok.txt
+
+# Artefatos locais de execucao e logs
+*.log
+*.tmp
+*.bak
+*.old
