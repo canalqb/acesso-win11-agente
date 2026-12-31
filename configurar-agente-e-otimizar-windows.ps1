@@ -75,6 +75,7 @@ if ($ModoCliente) {
     Titulo 'MODO CLIENTE — liberar acesso anonimo a compartilhamentos SMB'
     # Windows 11 build 25267+ bloqueia guest/anonimo por padrao (patch fev/2025).
     # Sem este valor no CLIENTE, nenhum servidor consegue forcar acesso sem login.
+    try { Set-NetConnectionProfile -NetworkCategory Private -ErrorAction Stop } catch { Aviso "Perfil de rede: $($_.Exception.Message)" }
     Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' `
         -Name AllowInsecureGuestAuth -Value 1 -Type DWord -Force
     reg add HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters /f /v AllowInsecureGuestAuth /t REG_DWORD /d 1 | Out-Null

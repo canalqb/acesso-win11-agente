@@ -8,6 +8,10 @@ Get-SmbConnection -ErrorAction SilentlyContinue | Remove-SmbConnection -Force -E
 cmdkey /delete:192.168.0.4 2>$null | Out-Null
 cmdkey /delete:QB 2>$null | Out-Null
 
+Write-Host '[1.1] Perfil de rede Privado (metodo 1 do post)'
+try { Set-NetConnectionProfile -NetworkCategory Private -ErrorAction Stop }
+catch { Write-Host "  aviso: $($_.Exception.Message)" }
+
 Write-Host '[2] Aplicando politicas de cliente SMB'
 Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -Force
 Set-SmbClientConfiguration -RequireSecuritySignature $false -Force

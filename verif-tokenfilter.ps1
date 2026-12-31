@@ -1,0 +1,1 @@
+Write-Host "LocalAccountTokenFilterPolicy=$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name LocalAccountTokenFilterPolicy -EA SilentlyContinue).LocalAccountTokenFilterPolicy)"
