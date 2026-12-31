@@ -18,7 +18,10 @@ param(
     [string]$NomeCompartilhamento = 'ps2',
     [switch]$CriarCompartilhamentoPs2,
     [switch]$ModoCliente,
+    [string]$DebloatCache        = '',
     [switch]$PularDrivers,
+    [switch]$PularDebloat,
+    [switch]$SemBloqueioDeTela,
     [switch]$ManterHibernacao,
     [switch]$LimparComponentStore
 )
@@ -353,6 +356,71 @@ Set-ItemProperty $do -Name DODownloadMode -Value 0 -Type DWord
 try { Enable-MMAgent -MemoryCompression -ErrorAction Stop; Ok 'Compactacao de memoria ativa' } catch { Aviso "MemoryCompression: $($_.Exception.Message)" }
 fsutil behavior set DisableDeleteNotify 0 | Out-Null
 Ok 'TRIM ativo; transparencia, animacoes, Widgets, Feeds e P2P de update desativados'
+
+# ---------------------------------------------------------------------------
+# 7.1 DEBLOAT AUTOMATIZADO (post @CanalQb 15/09/2026 + Win11Debloat oficial)
+# ---------------------------------------------------------------------------
+if (-not $PularDebloat) {
+    Titulo '7.1 DEBLOAT (Win11Debloat -Silent, preservando TRIM)'
+    $cache = if ($DebloatCache) { $DebloatCache } else { Join-Path $env:LOCALAPPDATA 'agente\Win11DebloatCache' }
+    New-Item -ItemType Directory -Force -Path $cache | Out-Null
+    $engine = Join-Path $cache 'Win11Debloat.ps1'
+    if (-not (Test-Path $engine)) {
+        $zip = Join-Path $cache 'Win11Debloat.zip'
+        try {
+            Invoke-WebRequest -Uri 'https://github.com/Raphire/Win11Debloat/releases/latest/download/Win11Debloat.zip' `
+                -OutFile $zip -UseBasicParsing -ErrorAction Stop
+            Expand-Archive -Path $zip -DestinationPath $cache -Force
+            Remove-Item $zip -Force -ErrorAction SilentlyContinue
+            # O ZIP oficial extrai para uma subpasta versionada (ex.: Win11Debloat-2026.12.28-r2)
+            $encontrado = Get-ChildItem -Path $cache -Recurse -Filter 'Win11Debloat.ps1' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($encontrado) { $engine = $encontrado.FullName }
+        } catch { Aviso "Download do Win11Debloat falhou (offline?): $($_.Exception.Message)" }
+    }
+    if (Test-Path $engine) {
+        $paramsDebloat = @(
+            '-Silent','-CreateRestorePoint','-RunDefaults',
+            '-DisableTelemetry','-DisableSuggestions','-DisableBing','-DisableCopilot','-DisableRecall',
+            '-DisableWidgets','-DisableStartRecommended','-DisableTransparency','-DisableAnimations',
+            '-DisableDeliveryOptimization','-DisableEdgeStartup','-DisableBackgroundApps',
+            '-DisableLockscreenTips','-DisableStartWebView2','-ShowKnownFileExt',
+            '-AppRemovalTarget','CurrentUser'
+        )
+        if ($SemBloqueioDeTela) {
+            powercfg /change monitor-timeout-ac 0
+            powercfg /change monitor-timeout-dc 0
+            powercfg /change standby-timeout-ac 0
+            powercfg /change standby-timeout-dc 0
+            Ok 'Monitor e suspensao = Nunca (AC e bateria) conforme post'
+        }
+        try {
+            & $engine @paramsDebloat
+            Ok "Win11Debloat executado (exit=$LASTEXITCODE); cache offline em $cache"
+        } catch { Aviso "Win11Debloat: $($_.Exception.Message)" }
+    } else { Aviso 'Motor Win11Debloat indisponivel; mantendo apenas os ajustes manuais' }
+    # Salvaguardas do post: TRIM e Optimize Drives preservados; SysMain fixado no registro
+    fsutil behavior set DisableDeleteNotify 0 | Out-Null
+    $defrag = Get-ScheduledTask -TaskPath '\Microsoft\Windows\Defrag\' -TaskName 'ScheduledDefrag' -ErrorAction SilentlyContinue
+    if ($defrag -and $defrag.State -eq 'Disabled') {
+        Enable-ScheduledTask -TaskName 'ScheduledDefrag' -TaskPath '\Microsoft\Windows\Defrag\' | Out-Null
+    }
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\SysMain' -Name Start -Value 4 -Type DWord -Force
+    try { Disable-MMAgent -PageCombining -ErrorAction Stop; Ok 'TRIM/ScheduledDefrag preservados; SysMain=4 e Page Combining desativado' }
+    catch { Ok 'TRIM/ScheduledDefrag preservados; SysMain=4' }
+}
+
+# ---------------------------------------------------------------------------
+# 7.2 EXIGIR SENHA AO RETORNAR (salvaguarda obrigatoria, mesmo com debloat)
+# ---------------------------------------------------------------------------
+Titulo '7.2 EXIGIR SENHA AO RETORNAR DO SUSPENSAO/PROTETOR DE TELA'
+$powerWake = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\0e796bdb-100d-47d6-a2d5-f7d2daa51f51'
+New-Item -Path $powerWake -Force | Out-Null
+New-ItemProperty -Path $powerWake -Name ACSettingIndex -Value 1 -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path $powerWake -Name DCSettingIndex -Value 1 -PropertyType DWord -Force | Out-Null
+Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name ScreenSaverIsSecure -Value '1' -Type String
+Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name ScreenSaveActive -Value '1' -Type String
+Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name ScreenSaveTimeOut -Value '900' -Type String
+Ok 'ACSettingIndex=1, DCSettingIndex=1, ScreenSaverIsSecure=1, timeout 900 s (requer senha na volta)'
 
 # ---------------------------------------------------------------------------
 # 8. LIMPEZA SEGURA

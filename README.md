@@ -33,6 +33,9 @@ O arquivo `configurar-agente-e-otimizar-windows.ps1` é autossuficiente e execut
 | `-CriarCompartilhamentoPs2` | desligado | Cria a pasta na Área de Trabalho e publica o compartilhamento anônimo |
 | `-ModoCliente` | desligado | Configura somente o cliente SMB para aceitar sessão anônima |
 | `-PularDrivers` | desligado | Ignora a fase de drivers do Windows Update |
+| `-PularDebloat` | desligado | Ignora a fase `Win11Debloat -Silent` |
+| `-DebloatCache` | `%LOCALAPPDATA%\agente\Win11DebloatCache` | Pasta do motor offline, reutilizável sem internet |
+| `-SemBloqueioDeTela` | desligado | Monitor e suspensão nunca desligam (AC e bateria); **não** desativa a exigência de senha |
 | `-ManterHibernacao` | desligado | Preserva `hiberfil.sys` e Inicialização Rápida |
 | `-LimparComponentStore` | desligado | Executa `StartComponentCleanup` do DISM, mais lento |
 
@@ -59,6 +62,12 @@ O arquivo `configurar-agente-e-otimizar-windows.ps1` é autossuficiente e execut
 3. **Por que é necessário:** desde a build 24H2 o Windows 11 ativa SMB Signing obrigatório e, desde a build 25267, bloqueia logons de convidado. O servidor rejeita sessão anônima não assinada e o cliente rejeita responder sem as três chaves de política — os dois lados precisam ser ajustados.
 4. **Resultado esperado:** digitar `\\192.168.0.4\ps2` abre a pasta diretamente, permitindo criar, editar, renomear e excluir, sem tela de login, sem senha e sem habilitar `Guest`. Dispositivos não Windows na mesma rede acessam sem ajuste adicional.
 5. **Erro comum:** `LanmanWorkstation` pode ficar preso em `Aguardando que o serviço seja parado` se houver conexões SMB abertas. Limpe primeiro com `net use * /delete /y` e `Get-SmbConnection | Remove-SmbConnection -Force`, e então reinicie o serviço com `sc.exe stop LanmanWorkstation` seguido de `Start-Service LanmanWorkstation`.
+
+### Etapa 2.1: debloat automático com preservação de TRIM e senha ao retornar
+
+O script baixa o motor oficial `Win11Debloat` do repositório `Raphire/Win11Debloat` para `%LOCALAPPDATA%\agente\Win11DebloatCache` (o ZIP oficial extrai para uma subpasta versionada, localizada recursivamente) e executa em modo silencioso com `-RunDefaults`, `-DisableTelemetry`, `-DisableBing`, `-DisableCopilot`, `-DisableRecall`, `-DisableWidgets`, `-DisableStartRecommended`, `-DisableDeliveryOptimization` e `-ShowKnownFileExt`, entre outros. O cache permanece para execuções offline, reproduzindo o pacote descrito no post [Remova 84 apps de bloatware do Windows com 1 clique](https://www.canalqb.com.br/2026/09/remova-84-apps-de-bloatware-do-windows.html).
+
+Logo após o debloat, o script **reafirma as salvaguardas**: `DisableDeleteNotify=0`, tarefa `ScheduledDefrag` habilitada (TRIM do SSD preservado), `SysMain` fixado em `Start=4` no registro, `Page Combining` desativado e **exigência de senha ao retornar obrigatoriamente ativada** (`ACSettingIndex=1`, `DCSettingIndex=1`, `ScreenSaverIsSecure=1`, `ScreenSaveActive=1`, `ScreenSaveTimeOut=900`). Mesmo com `-SemBloqueioDeTela`, a exigência de senha permanece ligada; para que ela realmente solicite credencial, a conta do usuário precisa ter senha definida (`net user <usuario> *`), pois contas sem senha não geram prompt.
 
 ## Quais resultados foram medidos no computador de referência?
 
@@ -172,3 +181,5 @@ Dispositivos não Windows e clientes compatíveis com sessão nula acessam `\\IP
 - Intel — [Intel Graphics Driver for Windows 15.40 (Braswell)](https://www.intel.com/content/www/us/en/download/18369/intel-graphics-driver-for-windows-15-40.html), consultado em 30/12/2026.
 - Microsoft Learn — [Win32_Product class](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-product), consultado em 30/12/2026.
 - @CanalQb — [Compartilhamento Windows 11: Corrija Credenciais e SMB 2026](https://www.canalqb.com.br/2024/12/comaprtilhamento-resolvendo-problemas.html), consultado em 31/12/2026.
+- @CanalQb — [Remova 84 apps de bloatware do Windows com 1 clique](https://www.canalqb.com.br/2026/09/remova-84-apps-de-bloatware-do-windows.html), consultado em 31/12/2026.
+- Raphire — [Win11Debloat (CLI e parâmetros oficiais)](https://github.com/Raphire/Win11Debloat/wiki/Command%E2%80%90line-Interface), consultado em 31/12/2026.
