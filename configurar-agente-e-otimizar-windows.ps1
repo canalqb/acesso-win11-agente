@@ -79,8 +79,16 @@ if ($ModoCliente) {
     reg add HKLM\SOFTWARE\WOW6432Node\Policies\Microsoft\Windows\LanmanWorkstation /f /v AllowInsecureGuestAuth /t REG_DWORD /d 1 | Out-Null
     Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -Force
     Set-SmbClientConfiguration -RequireSecuritySignature $false -Force
-    Ok 'AllowInsecureGuestAuth=1 (3 chaves) e RequireSecuritySignature=$false no cliente'
-    Write-Host '  REINICIE O WINDOWS para o cliente SMB aplicar as politicas.'
+    net use * /delete /y 2>$null | Out-Null
+    Get-SmbConnection -ErrorAction SilentlyContinue | Remove-SmbConnection -Force -ErrorAction SilentlyContinue
+    sc.exe stop LanmanWorkstation | Out-Null
+    for ($i = 0; $i -lt 15; $i++) {
+        if ((Get-Service LanmanWorkstation).Status -eq 'Stopped') { break }
+        Start-Sleep -Seconds 1
+    }
+    if ((Get-Service LanmanWorkstation).Status -ne 'Stopped') { Stop-Service LanmanWorkstation -Force -ErrorAction SilentlyContinue }
+    Start-Service LanmanWorkstation
+    Ok 'AllowInsecureGuestAuth=1 (3 chaves), RequireSecuritySignature=$false e LanmanWorkstation reiniciado (sem reboot)'
     Write-Host '  Depois: \\192.168.0.4\ps2 abre sem login, senha ou Guest.'
     return
 }

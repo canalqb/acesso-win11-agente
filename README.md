@@ -54,11 +54,11 @@ O arquivo `configurar-agente-e-otimizar-windows.ps1` é autossuficiente e execut
 
 ### Etapa 3: liberar `\\IP\ps2` para qualquer dispositivo sem login
 
-1. **Ação exata:** no computador que **compartilha** a pasta, rode com `-CriarCompartilhamentoPs2` (isso aplica `Set-SmbServerConfiguration -RequireSecuritySignature $false -Force`); em cada cliente Windows 11 que abrirá o caminho, rode `.\configurar-agente-e-otimizar-windows.ps1 -ModoCliente` e **reinicie o Windows**.
+1. **Ação exata:** no computador que **compartilha** a pasta, rode com `-CriarCompartilhamentoPs2` (aplica `Set-SmbServerConfiguration -RequireSecuritySignature $false -Force` e reinicia `LanmanServer`); em cada cliente Windows 11 que abrirá o caminho, rode `.\configurar-agente-e-otimizar-windows.ps1 -ModoCliente`, que reinicia `LanmanWorkstation`. **Não é necessário reiniciar o Windows.**
 2. **O que faz:** no servidor, `RequireSecuritySignature=$false`, `RestrictNullSessAccess=0`, `NullSessionShares=ps2`, `EveryoneIncludesAnonymous=1`, `RestrictAnonymous=0`, firewall TCP 445 restrito a `192.168.0.0/24`, `Todos` com Controle Total na pasta e no compartilhamento, e conta `Guest` desativada. No cliente, `Set-SmbClientConfiguration -EnableInsecureGuestLogons $true`, `Set-SmbClientConfiguration -RequireSecuritySignature $false` e `AllowInsecureGuestAuth=1` nas três chaves (`LanmanWorkstation\Parameters`, `Policies\...\LanmanWorkstation` e `WOW6432Node\Policies\...\LanmanWorkstation`).
 3. **Por que é necessário:** desde a build 24H2 o Windows 11 ativa SMB Signing obrigatório e, desde a build 25267, bloqueia logons de convidado. O servidor rejeita sessão anônima não assinada e o cliente rejeita responder sem as três chaves de política — os dois lados precisam ser ajustados.
 4. **Resultado esperado:** digitar `\\192.168.0.4\ps2` abre a pasta diretamente, permitindo criar, editar, renomear e excluir, sem tela de login, sem senha e sem habilitar `Guest`. Dispositivos não Windows na mesma rede acessam sem ajuste adicional.
-5. **Erro comum:** reiniciar apenas `LanmanWorkstation` não aplica as políticas de cliente; o Windows exige reinício completo. Se o serviço ficar preso em `Aguardando que o serviço seja parado`, cancele com `Ctrl+C` e reinicie o computador.
+5. **Erro comum:** `LanmanWorkstation` pode ficar preso em `Aguardando que o serviço seja parado` se houver conexões SMB abertas. Limpe primeiro com `net use * /delete /y` e `Get-SmbConnection | Remove-SmbConnection -Force`, e então reinicie o serviço com `sc.exe stop LanmanWorkstation` seguido de `Start-Service LanmanWorkstation`.
 
 ## Quais resultados foram medidos no computador de referência?
 
@@ -122,7 +122,7 @@ Três decisões foram preservadas deliberadamente: `Spooler` continua ativo para
 
 **Causa:** o cliente Windows 11 build 25267 ou superior bloqueia credenciais de convidado e sessão anônima por padrão desde fevereiro de 2025, enviando as credenciais da sessão local (`QB\Qb`) mesmo com `NullSessionShares` configurado no servidor, `Guest` desativado e `Todos` com Controle Total.
 
-**Solução:** aplicar `-RequireSecuritySignature $false` no servidor (`Set-SmbServerConfiguration`), executar `-ModoCliente` no computador que abre o caminho (`EnableInsecureGuestLogons=$true`, `RequireSecuritySignature=$false` e `AllowInsecureGuestAuth=1` nas três chaves de registro) e reiniciar o Windows. Após o reinício, `\\192.168.0.4\ps2` abre sem login.
+**Solução:** aplicar `-RequireSecuritySignature $false` no servidor (`Set-SmbServerConfiguration`) e executar `-ModoCliente` no computador que abre o caminho (`EnableInsecureGuestLogons=$true`, `RequireSecuritySignature=$false` e `AllowInsecureGuestAuth=1` nas três chaves de registro), reiniciando apenas `LanmanServer` no host e `LanmanWorkstation` no cliente, após limpar `net use * /delete /y`. `\\192.168.0.4\ps2` abre sem login e sem reboot.
 
 **Prevenção:** documentar que acesso anônimo SMB em Windows 11 24H2 ou superior exige ajuste de assinatura e política nos dois lados; não tentar resolver apenas no servidor nem habilitar `Guest`.
 
@@ -162,7 +162,7 @@ Em máquinas com 4 GB de RAM, o Windows define inicialmente cerca de 1408 MB e e
 
 ### Todo dispositivo da rede consegue abrir o compartilhamento sem fazer nada?
 
-Dispositivos não Windows e clientes compatíveis com sessão nula acessam `\\IP\ps2` assim que o servidor estiver configurado. Clientes Windows 11 modernos exigem a configuração única de `-ModoCliente` e um reinício, por decisão da Microsoft de bloquear logons de convidado desde 2025. Sem esse ajuste no cliente, o Windows insiste em autenticar com a conta local da máquina e exibe senha, independentemente das permissões do servidor.
+Dispositivos não Windows e clientes compatíveis com sessão nula acessam `\\IP\ps2` assim que o servidor estiver configurado. Clientes Windows 11 modernos exigem a configuração única de `-ModoCliente` e a reinicialização do serviço `LanmanWorkstation`, por decisão da Microsoft de bloquear logons de convidado desde 2025. Sem esse ajuste no cliente, o Windows insiste em autenticar com a conta local da máquina e exibe senha, independentemente das permissões do servidor.
 
 ## Fontes e Referências
 
