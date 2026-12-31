@@ -74,10 +74,13 @@ if ($ModoCliente) {
     # Sem este valor no CLIENTE, nenhum servidor consegue forcar acesso sem login.
     Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' `
         -Name AllowInsecureGuestAuth -Value 1 -Type DWord -Force
-    try { Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -Force -ErrorAction Stop }
-    catch { Aviso "Set-SmbClientConfiguration: $($_.Exception.Message)" }
-    Ok 'AllowInsecureGuestAuth=1 gravado no cliente'
-    Write-Host '  REINICIE O WINDOWS para o cliente SMB aplicar a politica.'
+    reg add HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters /f /v AllowInsecureGuestAuth /t REG_DWORD /d 1 | Out-Null
+    reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation /f /v AllowInsecureGuestAuth /t REG_DWORD /d 1 | Out-Null
+    reg add HKLM\SOFTWARE\WOW6432Node\Policies\Microsoft\Windows\LanmanWorkstation /f /v AllowInsecureGuestAuth /t REG_DWORD /d 1 | Out-Null
+    Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -Force
+    Set-SmbClientConfiguration -RequireSecuritySignature $false -Force
+    Ok 'AllowInsecureGuestAuth=1 (3 chaves) e RequireSecuritySignature=$false no cliente'
+    Write-Host '  REINICIE O WINDOWS para o cliente SMB aplicar as politicas.'
     Write-Host '  Depois: \\192.168.0.4\ps2 abre sem login, senha ou Guest.'
     return
 }
@@ -201,9 +204,10 @@ if (-not (Get-NetFirewallRule -Name 'SMB-LAN' -ErrorAction SilentlyContinue)) {
         -Direction Inbound -Protocol TCP -LocalPort 445 -RemoteAddress '192.168.0.0/24' `
         -Action Allow -Profile Any | Out-Null
 }
+Set-SmbServerConfiguration -RequireSecuritySignature $false -Force
 Set-Service LanmanServer -StartupType Automatic
 Start-Service LanmanServer
-Ok 'Servidor SMB aceita sessao anonima da LAN 192.168.0.0/24; conta Guest permanece desativada'
+Ok 'Servidor SMB aceita sessao anonima sem assinatura da LAN 192.168.0.0/24; conta Guest permanece desativada'
 if ($CriarCompartilhamentoPs2) {
     $usuarioConsole = (Get-CimInstance Win32_ComputerSystem).UserName.Split('\')[-1]
     $pastaPs2 = "C:\Users\$usuarioConsole\Desktop\$NomeCompartilhamento"

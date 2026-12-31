@@ -54,11 +54,11 @@ O arquivo `configurar-agente-e-otimizar-windows.ps1` é autossuficiente e execut
 
 ### Etapa 3: liberar `\\IP\ps2` para qualquer dispositivo sem login
 
-1. **Ação exata:** no computador que **compartilha** a pasta, rode com `-CriarCompartilhamentoPs2`; em cada cliente Windows 11 que abrirá o caminho, rode `.\configurar-agente-e-otimizar-windows.ps1 -ModoCliente` e reinicie o Windows.
-2. **O que faz:** no servidor, `RestrictNullSessAccess=0`, `NullSessionShares=ps2`, `EveryoneIncludesAnonymous=1`, `RestrictAnonymous=0`, firewall TCP 445 restrito a `192.168.0.0/24`, `Todos` com Controle Total na pasta e no compartilhamento, e conta `Guest` desativada. No cliente, `AllowInsecureGuestAuth=1` e `Set-SmbClientConfiguration -EnableInsecureGuestLogons $true`.
-3. **Por que é necessário:** desde a build 25267 do Windows 11 e o patch de fevereiro de 2025, o cliente SMB bloqueia credenciais de convidado mesmo quando o servidor as oferece; nenhuma configuração apenas no servidor consegue forçar um cliente Windows 11 a abrir uma sessão anônima.
+1. **Ação exata:** no computador que **compartilha** a pasta, rode com `-CriarCompartilhamentoPs2` (isso aplica `Set-SmbServerConfiguration -RequireSecuritySignature $false -Force`); em cada cliente Windows 11 que abrirá o caminho, rode `.\configurar-agente-e-otimizar-windows.ps1 -ModoCliente` e **reinicie o Windows**.
+2. **O que faz:** no servidor, `RequireSecuritySignature=$false`, `RestrictNullSessAccess=0`, `NullSessionShares=ps2`, `EveryoneIncludesAnonymous=1`, `RestrictAnonymous=0`, firewall TCP 445 restrito a `192.168.0.0/24`, `Todos` com Controle Total na pasta e no compartilhamento, e conta `Guest` desativada. No cliente, `Set-SmbClientConfiguration -EnableInsecureGuestLogons $true`, `Set-SmbClientConfiguration -RequireSecuritySignature $false` e `AllowInsecureGuestAuth=1` nas três chaves (`LanmanWorkstation\Parameters`, `Policies\...\LanmanWorkstation` e `WOW6432Node\Policies\...\LanmanWorkstation`).
+3. **Por que é necessário:** desde a build 24H2 o Windows 11 ativa SMB Signing obrigatório e, desde a build 25267, bloqueia logons de convidado. O servidor rejeita sessão anônima não assinada e o cliente rejeita responder sem as três chaves de política — os dois lados precisam ser ajustados.
 4. **Resultado esperado:** digitar `\\192.168.0.4\ps2` abre a pasta diretamente, permitindo criar, editar, renomear e excluir, sem tela de login, sem senha e sem habilitar `Guest`. Dispositivos não Windows na mesma rede acessam sem ajuste adicional.
-5. **Erro comum:** reiniciar apenas `LanmanWorkstation` não aplica a política do cliente; o Windows exige reinício completo. Se o serviço ficar preso em `Aguardando que o serviço seja parado`, cancele com `Ctrl+C` e reinicie o computador.
+5. **Erro comum:** reiniciar apenas `LanmanWorkstation` não aplica as políticas de cliente; o Windows exige reinício completo. Se o serviço ficar preso em `Aguardando que o serviço seja parado`, cancele com `Ctrl+C` e reinicie o computador.
 
 ## Quais resultados foram medidos no computador de referência?
 
@@ -122,9 +122,9 @@ Três decisões foram preservadas deliberadamente: `Spooler` continua ativo para
 
 **Causa:** o cliente Windows 11 build 25267 ou superior bloqueia credenciais de convidado e sessão anônima por padrão desde fevereiro de 2025, enviando as credenciais da sessão local (`QB\Qb`) mesmo com `NullSessionShares` configurado no servidor, `Guest` desativado e `Todos` com Controle Total.
 
-**Solução:** executar `-ModoCliente` no computador que abre o caminho (`AllowInsecureGuestAuth=1` e `Set-SmbClientConfiguration -EnableInsecureGuestLogons $true`) e reiniciar o Windows. Após o reinício, `\\192.168.0.4\ps2` abre sem login.
+**Solução:** aplicar `-RequireSecuritySignature $false` no servidor (`Set-SmbServerConfiguration`), executar `-ModoCliente` no computador que abre o caminho (`EnableInsecureGuestLogons=$true`, `RequireSecuritySignature=$false` e `AllowInsecureGuestAuth=1` nas três chaves de registro) e reiniciar o Windows. Após o reinício, `\\192.168.0.4\ps2` abre sem login.
 
-**Prevenção:** documentar que acesso anônimo SMB em Windows 11 moderno é configuração de cliente e servidor; não tentar resolver apenas no servidor nem habilitar `Guest`.
+**Prevenção:** documentar que acesso anônimo SMB em Windows 11 24H2 ou superior exige ajuste de assinatura e política nos dois lados; não tentar resolver apenas no servidor nem habilitar `Guest`.
 
 ### `O sistema está sendo desligado.(1115)` ao reiniciar
 
@@ -171,3 +171,4 @@ Dispositivos não Windows e clientes compatíveis com sessão nula acessam `\\IP
 - Microsoft Learn — [Set-SmbClientConfiguration](https://learn.microsoft.com/en-us/powershell/module/smbshare/set-smbclientconfiguration), consultado em 31/12/2026.
 - Intel — [Intel Graphics Driver for Windows 15.40 (Braswell)](https://www.intel.com/content/www/us/en/download/18369/intel-graphics-driver-for-windows-15-40.html), consultado em 30/12/2026.
 - Microsoft Learn — [Win32_Product class](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-product), consultado em 30/12/2026.
+- @CanalQb — [Compartilhamento Windows 11: Corrija Credenciais e SMB 2026](https://www.canalqb.com.br/2024/12/comaprtilhamento-resolvendo-problemas.html), consultado em 31/12/2026.
